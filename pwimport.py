@@ -4,6 +4,7 @@ from datetime import datetime
 import argparse
 import functools
 import hashlib
+import subprocess
 
 from PIL import Image
 from pillow_heif import register_heif_opener
@@ -19,7 +20,7 @@ Needs input to pick the date, set the title, and set camera name if it
 cannot be determined from the image files.
 
 usage:
-python3 ./pwimport.py <search_dir>
+python3 ./pwimport.py <savedir>
 '''
 
 def make_dir_protected(ddir):
@@ -36,7 +37,7 @@ def make_dir_protected(ddir):
     else:
         print('Successfully created the directory {} '.format(ddir))
 
-def get_all_files_with_ext(search_dir, exts):
+def get_all_files_with_ext(volumedir, exts):
     '''
     recursive search in directory of all files in list of extensions
     gets both the path and the date of creation as a datetime
@@ -47,7 +48,7 @@ def get_all_files_with_ext(search_dir, exts):
     datetimes = []
     paths = []
     for ext in exts:
-        for path in Path(search_dir).rglob('*.'+ext):
+        for path in Path(volumedir).rglob('*.'+ext):
             ctime = path.stat().st_mtime # gets the time in unix time (seconds)
             file_datetime = datetime.fromtimestamp(ctime)
 
@@ -73,7 +74,7 @@ def copy_files(filenames, data_dir):
         print('Copying {} to {}'.format(el,data_dir))
         shutil.copy2(el,data_dir)
 
-def is_valid_search_dir(directory):
+def is_valid_volumedir(directory):
     '''
     make sure that the source search directory is a mounted volume
     check that it's some form of external storage like an SD card
@@ -82,6 +83,7 @@ def is_valid_search_dir(directory):
     '''
 
     is_good = False
+    directory = directory.resolve()
     if Path('/Volumes') in directory.parents:
         if directory.is_mount():
             is_good = True
@@ -124,17 +126,58 @@ def get_sha256(image_filename):
 
     return h.hexdigest()
 
+def get_mounted_volumes():
+    '''
+    just gets all of the volumes at the mountpoint /Volumes on MacOS
+    Ignores the Macintosh HD point
+    '''
+    ignore = ['Macintosh HD']
+    return tuple(vol for vol in Path('/Volumes').iterdir() if vol.stem not in ignore)
+
+def eject_disk(sd_path):
+    '''
+    ejects a disk after done copying over the files
+    '''
+
+    if is_valid_volume_dir(directory):
+        subprocess.run(["diskutil", "eject", str(sd_path)], check=True)
+        print("SD card safely ejected.")
+    else:
+        print("Can't eject, not a mounted directory.")
+
 def pwimport(args):
     '''
     main routine for copying 
     '''
 
-    search_dir = Path(args.search_dir)
+    if args.volumedir is not None:
+        volumedir = Path(args.volumedir)
+    else:
+        volumes = get_mounted_volumes()
+
+        print('Volumes detected:')
+        for i,vol in enumerate(volumes):
+            print(f'[{i:d}] {vol}')
+
+        res = input('Select volume: ')
+        if res == '':
+            print('No volume selected, exiting!')
+            return
+
+        try:
+            res = int(res)
+        except ValueError:
+            raise Exception('Must enter integer value!')
+
+        if res not in range(len(volumes)):
+            raise Exception('Must integer value within range!')
+
+        volumedir = volumes[res]
 
     if args.dry_run:
         print('== DRY RUN ==')
 
-    if not search_dir.is_dir():
+    if not volumedir.is_dir():
         print('[ERROR]: Directory does not exist!')
         return
 
@@ -142,20 +185,20 @@ def pwimport(args):
     # also should be valid mount point
     if not args.n:
         if not args.ignore_valid:
-            if not is_valid_search_dir(search_dir):
+            if not is_valid_volumedir(volumedir):
                 print('[ERROR]: Invalid search directory!')
                 return
     
     # search for files in directory by extension
     # sort jpg, raw and video files separately
     jpg_ext = ['JPG', 'HIF']
-    jpg_files = get_all_files_with_ext(search_dir, jpg_ext)
+    jpg_files = get_all_files_with_ext(volumedir, jpg_ext)
 
     raw_ext = ['NEF', 'CR3', 'RAF', 'ARW']
-    raw_files = get_all_files_with_ext(search_dir, raw_ext)
+    raw_files = get_all_files_with_ext(volumedir, raw_ext)
 
     video_ext = ['MP4', 'MOV']
-    video_files = get_all_files_with_ext(search_dir, video_ext)
+    video_files = get_all_files_with_ext(volumedir, video_ext)
 
     # assume all lenses have electronic data
     is_dead_lens = False
@@ -229,10 +272,13 @@ def pwimport(args):
 
 
     str_date_indicies = input('Choose date(s): ') # multiple dates need spaces
+    if str_date_indicies == '':
+        print('No dates selected, exiting!')
+        return
+
     if '-' in str_date_indicies:
         sp = [int(el) for el in str_date_indicies.split('-')]
         date_indicies = [el for el in range(sp[0],sp[1]+1)]
-    
     else:
         date_indicies = str_date_indicies.split()
         date_indicies = [int(el) for el in date_indicies]
@@ -323,21 +369,26 @@ def pwimport(args):
     except KeyError:
         print('No video files!')
 
+    if not args.no_eject:
+        eject_disk(volumedir)
+
 def main():
 
     parser = argparse.ArgumentParser(description='Process some integers.')
-    parser.add_argument('search_dir', type=str, help='Directory from which we are importing photos')
-    parser.add_argument('--savedir', type=str, help='Directory to save to')
+    parser.add_argument('savedir', type=str, help='Directory to save to')
+    parser.add_argument('--volumedir', type=str, help='Directory from which we are importing photos')
     parser.add_argument('-n', action='store_true', help='Ignores protection for import directory')
     parser.add_argument('--dry-run', action='store_true', help='Stops creation of new folders and copying')
     parser.add_argument('--title', type=str, help='Set title in flag instead of waiting for input')
     parser.add_argument('--ignore-valid', action='store_true', help='Ignore check for valid search directory (Which is /Volumes on a Mac)')
+    parser.add_argument('--no-eject', action='store_true', help='Do not eject the SD card after done importing')
 
     parser.add_argument('--separate-dead', action='store_true', help='Separate the dead lens images into another folder')
     args = parser.parse_args()
     args.savedir = Path(args.savedir)
 
     pwimport(args)
+    print('Done!')
 
 if __name__=='__main__':
     main()
