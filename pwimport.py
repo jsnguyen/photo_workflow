@@ -192,13 +192,20 @@ def pwimport(args):
     # search for files in directory by extension
     # sort jpg, raw and video files separately
     jpg_ext = ['JPG', 'HIF']
+    print(f'Searching for {jpg_ext} files')
     jpg_files = get_all_files_with_ext(volumedir, jpg_ext)
 
     raw_ext = ['NEF', 'CR3', 'RAF', 'ARW']
+    print(f'Searching for {raw_ext} files')
     raw_files = get_all_files_with_ext(volumedir, raw_ext)
 
     video_ext = ['MP4', 'MOV']
+    print(f'Searching for {video_ext} files')
     video_files = get_all_files_with_ext(volumedir, video_ext)
+
+    if len(jpg_files)==0 and len(raw_files)==0 and len(video_files)==0:
+        print('No JPG, RAW, or video files found! Exiting...')
+        return
 
     # assume all lenses have electronic data
     is_dead_lens = False
