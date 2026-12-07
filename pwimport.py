@@ -139,7 +139,7 @@ def eject_disk(sd_path):
     ejects a disk after done copying over the files
     '''
 
-    if is_valid_volume_dir(directory):
+    if is_valid_volumedir(directory):
         subprocess.run(["diskutil", "eject", str(sd_path)], check=True)
         print("SD card safely ejected.")
     else:
