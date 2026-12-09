@@ -99,7 +99,7 @@ def get_camera_name(image_filename):
     image = Image.open(image_filename)
     exif = image.getexif()
     camera_name = exif[272]
-    return camera_name
+    return camera_name.strip()
 
 def get_focal_length(image_filename):
     '''
@@ -139,7 +139,7 @@ def eject_disk(sd_path):
     ejects a disk after done copying over the files
     '''
 
-    if is_valid_volumedir(directory):
+    if is_valid_volumedir(sd_path):
         subprocess.run(["diskutil", "eject", str(sd_path)], check=True)
         print("SD card safely ejected.")
     else:
@@ -195,7 +195,7 @@ def pwimport(args):
     print(f'Searching for {jpg_ext} files')
     jpg_files = get_all_files_with_ext(volumedir, jpg_ext)
 
-    raw_ext = ['NEF', 'CR3', 'RAF', 'ARW']
+    raw_ext = ['NEF', 'CR3', 'RAF', 'ARW', 'DNG']
     print(f'Searching for {raw_ext} files')
     raw_files = get_all_files_with_ext(volumedir, raw_ext)
 
@@ -229,6 +229,9 @@ def pwimport(args):
 
         elif camera_name=='ILCE-7RM5':
             camera_name='SONY_A7R_V'
+
+        elif camera_name=='RICOH GR IV':
+            camera_name='RICOH_GR_IV'
 
         print('Camera name:',camera_name)
 
